@@ -21,6 +21,34 @@
   --font: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
 }
 
+/* 深色模式：仅用 CSS 变量覆盖，不引入任何外部资源 */
+html[data-theme="dark"] {
+  --bg: #0a0f1e;
+  --surface: #111827;
+  --ink: #e5e7eb;
+  --ink-2: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #263043;
+  --accent: #818cf8;
+  --accent-2: #a5b4fc;
+  --accent-soft: #1e1b4b;
+  --green: #6ee7b7;
+  --green-soft: #052e22;
+  --amber: #fbbf24;
+  --amber-soft: #3b2a09;
+  --red: #fca5a5;
+  --red-soft: #3f1d1d;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="dark"] body {
+  background:
+    radial-gradient(1200px 520px at 12% -8%, rgba(67, 56, 202, 0.35) 0%, rgba(67, 56, 202, 0) 60%),
+    radial-gradient(900px 480px at 92% 2%, rgba(124, 58, 237, 0.22) 0%, rgba(124, 58, 237, 0) 55%),
+    var(--bg);
+}
+
 * { box-sizing: border-box; }
 
 [hidden] { display: none !important; }
@@ -209,7 +237,7 @@ p { margin: 0; }
 }
 .field .hint { margin-top: 6px; }
 
-select, input[type="file"] {
+select, input[type="file"], input[type="number"] {
   width: 100%;
   font: inherit;
   font-size: 14px;
@@ -221,7 +249,7 @@ select, input[type="file"] {
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-select:focus, input[type="file"]:focus {
+select:focus, input[type="file"]:focus, input[type="number"]:focus {
   border-color: var(--accent-2);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
 }

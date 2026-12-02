@@ -1,5 +1,8 @@
 {% extends "base.html" %}
+{% from "_stepper.html" import stepper %}
 {% block title %}训练结果 · {{ run.target }}{% endblock %}
+
+{% block stepper %}{{ stepper(3) }}{% endblock %}
 
 {% block content %}
 <section class="page-head">
@@ -12,7 +15,7 @@
     <h1 class="page-title">训练结果 · <span class="highlight">{{ run.target }}</span></h1>
     <p class="page-sub">
       {{ '分类任务' if run.task == 'classification' else '回归任务' }} ·
-      {{ run.cv_folds }} 折交叉验证 ·
+      {% if run.tuned %}{{ run.tune_cv }} 折调参 / {{ run.cv_folds }} 折 OOF{% else %}{{ run.cv_folds }} 折交叉验证{% endif %} ·
       {{ run.n_rows }} 行样本 · {{ run.n_features }} 个特征
     </p>
   </div>
@@ -43,6 +46,7 @@
         {% if column.key == run.primary_metric %}按 {{ column.label }} 均值排序{% endif %}
       {% endfor %}
       ，已用全量数据重新拟合，可直接预测新样本。
+      {% if run.tuned %}<span class="badge badge-green">已调参</span>{% else %}<span class="badge">未调参</span>{% endif %}
     </p>
   </div>
   <div class="best-score">
@@ -54,16 +58,19 @@
     </span>
   </div>
   <div class="best-facts">
-    <div><span>交叉验证</span><strong>{{ run.cv_folds }} 折</strong></div>
+    <div><span>交叉验证</span><strong>{% if run.tuned %}{{ run.tune_cv }} 折调参 / {{ run.cv_folds }} 折 OOF{% else %}{{ run.cv_folds }} 折{% endif %}</strong></div>
     <div><span>特征构成</span><strong>{{ run.numeric_features }} 数值 / {{ run.categorical_features }} 类别</strong></div>
     <div><span>训练耗时</span><strong>{{ run.duration }} s</strong></div>
+    <div><span>调参状态</span><strong>{{ '已调参' if run.tuned else '未调参' }}</strong></div>
   </div>
 </section>
 
 <section class="card">
   <div class="card-head">
     <h2>模型指标对比</h2>
-    <span class="hint">5 折交叉验证均值 ± 标准差</span>
+    <span class="hint">
+      {% if run.tuned %}调参搜索交叉验证（{{ run.tune_cv }} 折）均值 ± 标准差{% else %}{{ run.cv_folds }} 折交叉验证均值 ± 标准差{% endif %}
+    </span>
   </div>
   <div class="table-wrap">
     <table class="data-table metrics-table">
@@ -73,6 +80,7 @@
           {% for column in run.metric_columns %}
             <th class="num">{{ column.label }}</th>
           {% endfor %}
+          <th>调参</th>
           <th class="num">耗时 (s)</th>
         </tr>
       </thead>
@@ -90,12 +98,174 @@
                 <small class="muted">± {{ row.std[column.key]|fmt }}</small>
               </td>
             {% endfor %}
+            <td>
+              {% if row.tuned %}
+                <span class="badge badge-green">已调参</span>
+              {% else %}
+                <span class="badge">未调参</span>
+              {% endif %}
+            </td>
             <td class="num muted">{{ row.time }}</td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% if run.tuned %}
+    <p class="hint">调参使用 RandomizedSearchCV（cv=3、单线程），表中指标为搜索阶段交叉验证均值，最佳模型按调参后的结果排序。</p>
+  {% endif %}
+</section>
+
+<section class="card" id="visuals">
+  <div class="card-head">
+    <h2>结果可视化</h2>
+    <span class="hint">基于折外（OOF）预测，按概率 argmax 得到标签</span>
+  </div>
+  {% if visuals.error %}
+    <p class="notice notice-warn">{{ visuals.error }}</p>
+  {% elif visuals.type == 'classification' %}
+    <div class="chart-grid two">
+      {% if visuals.confusion_image %}
+        <figure class="chart-figure">
+          <img src="{{ visuals.confusion_image }}" alt="混淆矩阵">
+          <figcaption>混淆矩阵：格子内为样本数与行归一化百分比</figcaption>
+        </figure>
+      {% endif %}
+      {% if visuals.roc_image %}
+        <figure class="chart-figure">
+          <img src="{{ visuals.roc_image }}" alt="ROC 曲线">
+          <figcaption>{{ visuals.roc_note }}</figcaption>
+        </figure>
+      {% endif %}
+      {% if visuals.pr_image %}
+        <figure class="chart-figure">
+          <img src="{{ visuals.pr_image }}" alt="PR 曲线">
+          <figcaption>{{ visuals.pr_note }}</figcaption>
+        </figure>
+      {% endif %}
+    </div>
+    {% if not visuals.roc_image and visuals.roc_note %}
+      <p class="hint">{{ visuals.roc_note }}</p>
+    {% endif %}
+
+    <div class="grid two-col">
+      <div>
+        <h3 class="sub-title">混淆矩阵明细</h3>
+        <div class="table-wrap">
+          <table class="data-table compact cm-table">
+            <thead>
+              <tr>
+                <th>真实 \ 预测</th>
+                {% for label in visuals.confusion.labels %}<th class="num">{{ label }}</th>{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for label in visuals.confusion.labels %}
+                {% set row_index = loop.index0 %}
+                <tr>
+                  <td class="strong">{{ label }}</td>
+                  {% for value in visuals.confusion.counts[row_index] %}
+                    <td class="num">
+                      {{ value }}
+                      <small class="muted">({{ visuals.confusion.normalized[row_index][loop.index0] }}%)</small>
+                    </td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h3 class="sub-title">每类指标</h3>
+        <div class="table-wrap">
+          <table class="data-table compact">
+            <thead>
+              <tr>
+                <th>类别</th>
+                <th class="num">Precision</th>
+                <th class="num">Recall</th>
+                <th class="num">F1</th>
+                <th class="num">Support</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in visuals.confusion.per_class %}
+                <tr>
+                  <td class="strong">{{ item.label }}</td>
+                  <td class="num">{{ item.precision|fmt }}</td>
+                  <td class="num">{{ item.recall|fmt }}</td>
+                  <td class="num">{{ item.f1|fmt }}</td>
+                  <td class="num">{{ item.support }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="chart-grid two">
+      {% if visuals.scatter_image %}
+        <figure class="chart-figure">
+          <img src="{{ visuals.scatter_image }}" alt="预测值 vs 真实值">
+          <figcaption>预测值 vs 真实值（越贴近红色虚线越好）</figcaption>
+        </figure>
+      {% endif %}
+      {% if visuals.residual_image %}
+        <figure class="chart-figure">
+          <img src="{{ visuals.residual_image }}" alt="残差分布">
+          <figcaption>残差分布（预测值 - 真实值）</figcaption>
+        </figure>
+      {% endif %}
+    </div>
+    {% if visuals.residual_stats %}
+      <div class="quality-grid small">
+        <div class="quality-item">
+          <span>残差均值</span>
+          <strong>{{ visuals.residual_stats.mean|fmt }}</strong>
+          <small>越接近 0 越好</small>
+        </div>
+        <div class="quality-item">
+          <span>残差标准差</span>
+          <strong>{{ visuals.residual_stats.std|fmt }}</strong>
+          <small>衡量误差离散程度</small>
+        </div>
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+
+<section class="card" id="export">
+  <div class="card-head">
+    <h2>模型导出与模型卡</h2>
+    <span class="badge badge-soft">{{ '已调参' if run.tuned else '未调参' }}</span>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-secondary" href="{{ url_for('main.download_model', run_id=run.id) }}">下载模型 .joblib</a>
+    <a class="btn btn-ghost" href="{{ url_for('main.download_modelcard', run_id=run.id) }}">下载模型卡 .json</a>
+  </div>
+  <div class="export-grid">
+    <div><span>任务类型</span><strong>{{ '分类' if run.task == 'classification' else '回归' }}</strong></div>
+    <div><span>目标列</span><strong>{{ run.target }}</strong></div>
+    <div><span>最佳模型</span><strong>{{ run.best_label }}</strong></div>
+    <div><span>主指标</span><strong>{{ run.best_score|fmt }}</strong></div>
+    <div><span>样本数</span><strong>{{ run.n_rows }}</strong></div>
+    <div><span>特征数</span><strong>{{ run.n_features }}</strong></div>
+    <div><span>训练耗时</span><strong>{{ run.duration }} s</strong></div>
+    <div><span>生成时间</span><strong>{{ run.created_at|fmt_time }}</strong></div>
+  </div>
+  {% if run.best_params %}
+    <p class="hint">最佳参数（键名 <code>model__</code> 对应 Pipeline 的 model 步骤）：</p>
+    <div class="params-list">
+      {% for key, value in run.best_params.items() %}
+        <span class="tag">{{ key }} = {{ value }}</span>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="hint">本次未启用超参数搜索，模型使用默认参数；截图或模型卡中会标注「未调参」。</p>
+  {% endif %}
+  <p class="hint">.joblib 中包含预处理与模型步骤，可用 <code>joblib.load</code> 后直接调用 <code>predict</code>。</p>
 </section>
 
 <section class="grid two-col">

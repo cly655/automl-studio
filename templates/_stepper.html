@@ -1,0 +1,17 @@
+{# 全局步骤条：1 上传 → 2 配置 → 3 结果 #}
+{% macro stepper(active) %}
+<ol class="stepper" aria-label="操作步骤">
+  <li class="step {% if active > 1 %}done{% elif active == 1 %}active{% endif %}">
+    <span class="step-dot">{% if active > 1 %}✓{% else %}1{% endif %}</span>
+    <span class="step-text"><strong>上传数据</strong><small>选择 CSV 或示例</small></span>
+  </li>
+  <li class="step {% if active > 2 %}done{% elif active == 2 %}active{% endif %}">
+    <span class="step-dot">{% if active > 2 %}✓{% else %}2{% endif %}</span>
+    <span class="step-text"><strong>配置训练</strong><small>目标列与模型</small></span>
+  </li>
+  <li class="step {% if active == 3 %}active{% endif %}">
+    <span class="step-dot">3</span>
+    <span class="step-text"><strong>查看结果</strong><small>指标、图表与导出</small></span>
+  </li>
+</ol>
+{% endmacro %}

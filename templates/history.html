@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}实验历史 · AutoML Studio{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <a class="back-link" href="{{ url_for('main.index') }}">← 新建任务</a>
+    <h1 class="page-title">实验历史</h1>
+    <p class="page-sub">当前进程内的所有训练运行，服务重启后清空。</p>
+  </div>
+  <div class="chips">
+    <span class="chip">{{ runs|length }} 次运行</span>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>运行记录</h2>
+    <span class="hint">按时间倒序，最多保留 {{ max_runs }} 条</span>
+  </div>
+  {% if runs %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>目标列</th>
+            <th>任务</th>
+            <th>最佳模型</th>
+            <th class="num">主指标</th>
+            <th class="num">耗时 (s)</th>
+            <th>调参</th>
+            <th>结果</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in runs %}
+            <tr>
+              <td class="muted">{{ run.created_at|fmt_time }}</td>
+              <td class="strong">{{ run.target }}</td>
+              <td>
+                <span class="badge {{ 'badge-green' if run.task == 'classification' else 'badge-soft' }}">
+                  {{ '分类' if run.task == 'classification' else '回归' }}
+                </span>
+              </td>
+              <td>{{ run.best_label }}</td>
+              <td class="num">
+                <strong>{{ run.best_score|fmt }}</strong>
+                <small class="muted">{{ run.primary_label }}</small>
+              </td>
+              <td class="num muted">{{ run.duration }}</td>
+              <td>
+                {% if run.tuned %}<span class="badge badge-green">已调参</span>{% else %}<span class="badge">未调参</span>{% endif %}
+              </td>
+              <td><a class="link" href="{{ url_for('main.results', run_id=run.id) }}">查看结果 →</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="hint">还没有训练记录。先上传一份 CSV 并完成一次训练吧。</p>
+  {% endif %}
+</section>
+
+<div class="notice notice-warn">
+  <strong>进程内存储</strong>
+  <p>运行记录保存在 Flask 进程内存中，重启服务或多进程部署时不可共享；生产环境应替换为数据库或对象存储。</p>
+</div>
+{% endblock %}

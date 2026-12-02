@@ -17,7 +17,13 @@ from sklearn.ensemble import (
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.model_selection import KFold, StratifiedKFold, cross_val_predict, cross_validate
+from sklearn.model_selection import (
+    KFold,
+    RandomizedSearchCV,
+    StratifiedKFold,
+    cross_val_predict,
+    cross_validate,
+)
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder, StandardScaler
 
@@ -29,6 +35,24 @@ except Exception:  # pragma: no cover - 取决于本机环境
     LGBMClassifier = None
     LGBMRegressor = None
     HAS_LIGHTGBM = False
+
+try:  # XGBoost 同样作为可选依赖
+    from xgboost import XGBClassifier, XGBRegressor
+
+    HAS_XGBOOST = True
+except Exception:  # pragma: no cover - 取决于本机环境
+    XGBClassifier = None
+    XGBRegressor = None
+    HAS_XGBOOST = False
+
+try:  # CatBoost 安装体积较大，缺失时直接跳过
+    from catboost import CatBoostClassifier, CatBoostRegressor
+
+    HAS_CATBOOST = True
+except Exception:  # pragma: no cover - 取决于本机环境
+    CatBoostClassifier = None
+    CatBoostRegressor = None
+    HAS_CATBOOST = False
 
 from . import data as data_utils
 
@@ -94,6 +118,41 @@ def _build_lightgbm(random_state: int, task: str):
     return LGBMRegressor(**common)
 
 
+def _build_xgboost(random_state: int, task: str):
+    # n_jobs=1 限制线程，避免本机 OpenMP 在 CV 中卡死
+    common = dict(
+        n_estimators=200,
+        learning_rate=0.08,
+        max_depth=4,
+        subsample=0.9,
+        colsample_bytree=0.9,
+        min_child_weight=1,
+        random_state=random_state,
+        n_jobs=1,
+        verbosity=0,
+        tree_method="hist",
+    )
+    if task == "classification":
+        return XGBClassifier(eval_metric="mlogloss", **common)
+    return XGBRegressor(eval_metric="rmse", **common)
+
+
+def _build_catboost(random_state: int, task: str):
+    # thread_count=1 单线程；关闭磁盘缓存，保持无副作用
+    common = dict(
+        iterations=120,
+        depth=6,
+        learning_rate=0.08,
+        random_seed=random_state,
+        thread_count=1,
+        verbose=False,
+        allow_writing_files=False,
+    )
+    if task == "classification":
+        return CatBoostClassifier(**common)
+    return CatBoostRegressor(**common)
+
+
 MODEL_SPECS: dict[str, dict[str, dict[str, Any]]] = {
     "classification": {
         "LogisticRegression": {
@@ -115,6 +174,16 @@ MODEL_SPECS: dict[str, dict[str, dict[str, Any]]] = {
             "label": "LightGBM",
             "desc": "高效的梯度提升框架（可选）",
             "build": lambda rs, task: _build_lightgbm(rs, "classification"),
+        },
+        "XGBoost": {
+            "label": "XGBoost",
+            "desc": "正则化梯度提升，精度稳定（可选）",
+            "build": lambda rs, task: _build_xgboost(rs, "classification"),
+        },
+        "CatBoost": {
+            "label": "CatBoost",
+            "desc": "对称树提升，对类别特征友好（可选）",
+            "build": lambda rs, task: _build_catboost(rs, "classification"),
         },
     },
     "regression": {
@@ -138,8 +207,82 @@ MODEL_SPECS: dict[str, dict[str, dict[str, Any]]] = {
             "desc": "高效的梯度提升框架（可选）",
             "build": lambda rs, task: _build_lightgbm(rs, "regression"),
         },
+        "XGBoost": {
+            "label": "XGBoost",
+            "desc": "正则化梯度提升，精度稳定（可选）",
+            "build": lambda rs, task: _build_xgboost(rs, "regression"),
+        },
+        "CatBoost": {
+            "label": "CatBoost",
+            "desc": "对称树提升，对类别特征友好（可选）",
+            "build": lambda rs, task: _build_catboost(rs, "regression"),
+        },
     },
 }
+
+# 各模型的可搜索超参数空间；键名带 model__ 前缀，直接作用于 Pipeline
+_PARAM_SPACES: dict[str, dict[str, list[Any]]] = {
+    "LogisticRegression": {
+        "model__C": [0.01, 0.1, 1.0, 10.0],
+        "model__class_weight": [None, "balanced"],
+    },
+    "LinearRegression": {
+        "model__fit_intercept": [True, False],
+    },
+    "RandomForest": {
+        "model__n_estimators": [150, 250, 350],
+        "model__max_depth": [None, 6, 10, 16],
+        "model__min_samples_split": [2, 5, 10],
+        "model__min_samples_leaf": [1, 2, 4],
+    },
+    "ExtraTrees": {
+        "model__n_estimators": [150, 250, 350],
+        "model__max_depth": [None, 6, 10, 16],
+        "model__min_samples_split": [2, 5, 10],
+        "model__min_samples_leaf": [1, 2, 4],
+    },
+    "LightGBM": {
+        "model__n_estimators": [150, 250],
+        "model__learning_rate": [0.03, 0.08, 0.15],
+        "model__num_leaves": [15, 31, 63],
+        "model__min_child_samples": [5, 20, 40],
+    },
+    "XGBoost": {
+        "model__n_estimators": [150, 250],
+        "model__learning_rate": [0.03, 0.08, 0.15],
+        "model__max_depth": [3, 4, 6],
+        "model__subsample": [0.7, 0.9, 1.0],
+        "model__colsample_bytree": [0.7, 0.9, 1.0],
+    },
+    "CatBoost": {
+        "model__iterations": [120, 200],
+        "model__depth": [4, 6, 8],
+        "model__learning_rate": [0.03, 0.08, 0.15],
+        "model__l2_leaf_reg": [1, 3, 7],
+    },
+}
+
+
+def _tuning_space(key: str, task: str) -> dict[str, list[Any]]:
+    """分类树模型额外搜索 class_weight。"""
+    space = dict(_PARAM_SPACES.get(key, {}))
+    if task == "classification" and key in {"RandomForest", "ExtraTrees"}:
+        space["model__class_weight"] = [None, "balanced", "balanced_subsample"]
+    if not space:
+        # 理论上所有模型都有搜索空间；保留兜底避免 RandomizedSearchCV 收到空字典
+        space = {"model__n_estimators": [150]}
+    return space
+
+
+def _model_available(key: str) -> bool:
+    if key == "LightGBM":
+        return HAS_LIGHTGBM
+    if key == "XGBoost":
+        return HAS_XGBOOST
+    if key == "CatBoost":
+        return HAS_CATBOOST
+    return True
+
 
 
 def available_models(task: str) -> list[dict[str, Any]]:
@@ -147,7 +290,7 @@ def available_models(task: str) -> list[dict[str, Any]]:
     specs = MODEL_SPECS["classification" if task == "classification" else "regression"]
     options = []
     for key, spec in specs.items():
-        if key == "LightGBM" and not HAS_LIGHTGBM:
+        if not _model_available(key):
             continue
         options.append({"key": key, "label": spec["label"], "desc": spec["desc"]})
     return options
@@ -161,8 +304,8 @@ def _make_estimator(key: str, task: str, random_state: int):
     specs = MODEL_SPECS[task]
     if key not in specs:
         raise ValueError(f"模型 {key} 不支持 {task} 任务")
-    if key == "LightGBM" and not HAS_LIGHTGBM:
-        raise ValueError("当前环境未安装 LightGBM")
+    if not _model_available(key):
+        raise ValueError(f"当前环境未安装 {specs[key]['label']}")
     return specs[key]["build"](random_state, task)
 
 
@@ -420,8 +563,13 @@ def train_model(
     model_keys: list[str] | None = None,
     cv_folds: int = DEFAULT_CV_FOLDS,
     random_state: int = RANDOM_STATE,
+    tune: bool = False,
+    tune_iter: int = 8,
 ) -> dict[str, Any]:
-    """完整训练流程：预处理 → 5 折 CV → 选最佳模型 → 拟合全量 → 重要性。"""
+    """完整训练流程：预处理 → 交叉验证 → 选最佳模型 → 拟合全量 → 重要性。
+
+    tune=True 时对每个模型做 RandomizedSearchCV（cv=3、单线程）后再比较。
+    """
     started = time.perf_counter()
     if target not in df.columns:
         raise ValueError(f"目标列不存在：{target}")
@@ -462,31 +610,72 @@ def train_model(
     rows: list[dict[str, Any]] = []
     failures: list[str] = []
 
+    # 调参时用较小的折数，控制总体耗时；默认关闭
+    tune_iter = max(1, min(int(tune_iter or 8), 50))
+    tune_cv = max(2, min(3, folds))
+    tune_splitter = (
+        StratifiedKFold(n_splits=tune_cv, shuffle=True, random_state=random_state)
+        if task == "classification"
+        else KFold(n_splits=tune_cv, shuffle=True, random_state=random_state)
+    )
+
     for key in selected_keys:
         spec = MODEL_SPECS[task][key]
         try:
             pipeline = _build_pipeline(task, key, random_state, numeric_cols, categorical_cols)
-            began = time.perf_counter()
-            scores = cross_validate(
-                pipeline,
-                X,
-                y,
-                cv=splitter,
-                scoring=scoring,
-                n_jobs=1,
-                error_score="raise",
-            )
-            elapsed = time.perf_counter() - began
+            best_params: dict[str, Any] = {}
+            tune_time = 0.0
+            if tune:
+                search = RandomizedSearchCV(
+                    pipeline,
+                    param_distributions=_tuning_space(key, task),
+                    n_iter=tune_iter,
+                    scoring=scoring,
+                    cv=tune_splitter,
+                    refit=False,
+                    n_jobs=1,
+                    random_state=random_state,
+                    error_score="raise",
+                )
+                search_began = time.perf_counter()
+                search.fit(X, y)
+                tune_time = time.perf_counter() - search_began
+                # 按主指标自行挑选最优组合；负误差指标在 cv_results_ 中已取负，argmax 通用
+                best_index = int(np.argmax(search.cv_results_[f"mean_test_{primary}"]))
+                best_params = dict(search.cv_results_["params"][best_index])
+                metrics: dict[str, float] = {}
+                stds: dict[str, float] = {}
+                for metric in metric_columns:
+                    name = metric["key"]
+                    mean_value = float(search.cv_results_[f"mean_test_{name}"][best_index])
+                    std_value = float(search.cv_results_[f"std_test_{name}"][best_index])
+                    if name in {"rmse", "mae"}:
+                        mean_value, std_value = -mean_value, std_value
+                    metrics[name] = round(mean_value, 4)
+                    stds[name] = round(std_value, 4)
+                elapsed = tune_time
+            else:
+                began = time.perf_counter()
+                scores = cross_validate(
+                    pipeline,
+                    X,
+                    y,
+                    cv=splitter,
+                    scoring=scoring,
+                    n_jobs=1,
+                    error_score="raise",
+                )
+                elapsed = time.perf_counter() - began
 
-            metrics: dict[str, float] = {}
-            stds: dict[str, float] = {}
-            for metric in metric_columns:
-                name = metric["key"]
-                values = np.asarray(scores[f"test_{name}"], dtype=float)
-                if name in {"rmse", "mae"}:
-                    values = -values  # 负误差指标取反
-                metrics[name] = round(float(values.mean()), 4)
-                stds[name] = round(float(values.std()), 4)
+                metrics = {}
+                stds = {}
+                for metric in metric_columns:
+                    name = metric["key"]
+                    values = np.asarray(scores[f"test_{name}"], dtype=float)
+                    if name in {"rmse", "mae"}:
+                        values = -values  # 负误差指标取反
+                    metrics[name] = round(float(values.mean()), 4)
+                    stds[name] = round(float(values.std()), 4)
 
             rows.append(
                 {
@@ -496,6 +685,9 @@ def train_model(
                     "metrics": metrics,
                     "std": stds,
                     "time": round(elapsed, 2),
+                    "tuned": bool(tune),
+                    "best_params": best_params,
+                    "tune_time": round(tune_time, 2),
                 }
             )
         except Exception as exc:
@@ -510,28 +702,49 @@ def train_model(
     rows.sort(key=lambda row: row["metrics"].get(primary, 0.0), reverse=True)
     best = rows[0]
 
-    # 用全量数据重新拟合最佳模型
+    # 用全量数据重新拟合最佳模型（若调参则应用搜索到的最优参数）
     best_pipeline = _build_pipeline(
         task, best["key"], random_state, numeric_cols, categorical_cols
     )
+    if best.get("best_params"):
+        best_pipeline.set_params(**best["best_params"])
     best_pipeline.fit(X, y)
 
     # 训练集上的折外预测（每个样本都由没见过它的模型预测），可用于诚实导出
     oof_pipeline = _build_pipeline(task, best["key"], random_state, numeric_cols, categorical_cols)
-    try:
-        oof_raw = cross_val_predict(oof_pipeline, X, y, cv=splitter, n_jobs=1)
-    except Exception:
-        oof_raw = best_pipeline.predict(X)
+    if best.get("best_params"):
+        oof_pipeline.set_params(**best["best_params"])
+    oof_proba: np.ndarray | None = None
+    if task == "classification":
+        try:
+            # 用折外概率的 argmax 得到标签，避免把训练集拟合结果当作泛化预测
+            oof_proba = np.asarray(
+                cross_val_predict(
+                    oof_pipeline, X, y, cv=splitter, n_jobs=1, method="predict_proba"
+                )
+            )
+            oof_pred = oof_proba.argmax(axis=1)
+        except Exception:
+            oof_pred = np.asarray(oof_pipeline.fit(X, y).predict(X))
+            oof_proba = None
+    else:
+        try:
+            oof_reg = np.asarray(
+                cross_val_predict(oof_pipeline, X, y, cv=splitter, n_jobs=1), dtype=float
+            )
+        except Exception:
+            oof_reg = np.asarray(oof_pipeline.fit(X, y).predict(X), dtype=float)
+        oof_pred = oof_reg
 
     oof = pd.DataFrame({"行号": np.arange(1, len(X) + 1)})
     if task == "classification":
         oof["真实标签"] = _decode(y, classes)
-        oof["预测标签"] = _decode(np.asarray(oof_raw), classes)
+        oof["预测标签"] = _decode(np.asarray(oof_pred), classes)
         oof["是否正确"] = (oof["真实标签"] == oof["预测标签"]).map({True: "是", False: "否"})
     else:
         oof["真实值"] = np.round(y, 6)
-        oof["预测值"] = np.round(np.asarray(oof_raw, dtype=float), 6)
-        oof["残差"] = np.round(np.asarray(oof_raw, dtype=float) - y, 6)
+        oof["预测值"] = np.round(np.asarray(oof_pred, dtype=float), 6)
+        oof["残差"] = np.round(np.asarray(oof_pred, dtype=float) - y, 6)
 
     importance_totals, importance_method = _aggregate_importance(best_pipeline, list(X.columns))
     if importance_totals is None:
@@ -567,6 +780,15 @@ def train_model(
         "feature_columns": list(X.columns),
         "numeric_columns": numeric_cols,
         "categorical_columns": categorical_cols,
+        "tuned": bool(best.get("tuned")),
+        "best_params": best.get("best_params") or {},
+        "tune_iter": tune_iter,
+        "tune_cv": tune_cv,
+        "tune_time": best.get("tune_time", 0.0),
+        # 供可视化使用的诚实折外预测（概率/标签）
+        "oof_true": y,
+        "oof_pred": np.asarray(oof_pred),
+        "oof_proba": oof_proba,
     }
 
 

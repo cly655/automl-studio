@@ -1,5 +1,8 @@
 {% extends "base.html" %}
+{% from "_stepper.html" import stepper %}
 {% block title %}数据概览 · {{ filename }}{% endblock %}
+
+{% block stepper %}{{ stepper(2) }}{% endblock %}
 
 {% block content %}
 <div id="profile-app" data-data-id="{{ data_id }}">
@@ -36,6 +39,58 @@
       <strong class="stat-value">{{ summary.duplicated_rows }}</strong>
       <span class="stat-foot">占用内存 {{ summary.memory_mb }} MB</span>
     </div>
+  </section>
+
+  <section class="card quality-card">
+    <div class="card-head">
+      <h2>数据质量</h2>
+      <span class="badge badge-soft">默认目标列：{{ suggested_target }}（{{ '分类' if suggested_task == 'classification' else '回归' }}）</span>
+    </div>
+    <div class="quality-grid">
+      <div class="quality-item">
+        <span>缺失单元格比例</span>
+        <strong>{{ quality.missing_pct }}%</strong>
+        <small>{{ quality.missing_cells }} 个空值</small>
+      </div>
+      <div class="quality-item">
+        <span>重复行</span>
+        <strong>{{ quality.duplicated_rows }}</strong>
+        <small>完全相同的行数</small>
+      </div>
+      <div class="quality-item">
+        <span>IQR 异常值</span>
+        <strong>{{ quality.outlier_total }}</strong>
+        <small>跨 {{ quality.numeric_checked }} 个数值列合计</small>
+      </div>
+      <div class="quality-item">
+        <span>类别不平衡</span>
+        {% if quality.imbalance %}
+          <strong>{{ quality.imbalance.ratio }} : 1</strong>
+          <small>最少类 {{ quality.imbalance.minority_label }}（{{ quality.imbalance.minority_count }} 行）</small>
+        {% else %}
+          <strong>—</strong>
+          <small>回归任务不适用</small>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if quality.outlier_columns %}
+      <p class="hint">
+        异常值最多的列：
+        {% for item in quality.outlier_columns %}
+          <span class="tag">{{ item.name }} · {{ item.count }}</span>
+        {% endfor %}
+      </p>
+    {% endif %}
+
+    {% if correlation_image %}
+      <figure class="chart-figure quality-chart">
+        <img src="{{ correlation_image }}" alt="数值特征相关性热力图">
+        <figcaption>数值特征相关性热力图（最多 12 列，超过 5000 行时抽样）</figcaption>
+      </figure>
+    {% else %}
+      <p class="hint">数值特征少于 2 个，无法绘制相关性热力图。</p>
+    {% endif %}
   </section>
 
   <section class="grid two-col wide-left">
@@ -112,7 +167,7 @@
       </div>
 
       <form action="{{ url_for('main.train') }}" method="post" id="trainForm"
-            data-loading data-loading-text="正在做 5 折交叉验证，请稍候…">
+            data-loading data-loading-text="正在做交叉验证，请稍候…">
         <input type="hidden" name="data_id" value="{{ data_id }}">
 
         <div class="field">
@@ -166,7 +221,20 @@
               </label>
             {% endfor %}
           </div>
-          <p class="hint">至少保留一个模型；LightGBM 不可用时不会出现在列表中。</p>
+          <p class="hint">至少保留一个模型；LightGBM / XGBoost / CatBoost 未安装时不会出现在列表中。</p>
+        </fieldset>
+
+        <fieldset class="field tune-field">
+          <legend class="field-label">超参数搜索</legend>
+          <label class="check-line">
+            <input type="checkbox" name="tune" value="1" id="tuneToggle">
+            <span>启用超参数搜索（较慢）</span>
+          </label>
+          <div class="tune-iter" id="tuneIterWrap">
+            <label for="tuneIter">每个模型的搜索迭代次数</label>
+            <input type="number" name="tune_iter" id="tuneIter" value="8" min="1" max="50" step="1" disabled>
+          </div>
+          <p class="hint">对选中模型逐一做 RandomizedSearchCV（cv=3、单线程），默认关闭。</p>
         </fieldset>
 
         <p class="form-error" id="trainError" hidden>请至少选择一个模型</p>

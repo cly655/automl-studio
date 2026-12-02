@@ -19,7 +19,7 @@ _DATASETS: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 _RUNS: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 
 MAX_DATASETS = 8
-MAX_RUNS = 8
+MAX_RUNS = 20
 
 
 def _new_id() -> str:
@@ -76,6 +76,38 @@ def get_run(run_id: str | None) -> dict[str, Any] | None:
         if entry is not None:
             _RUNS.move_to_end(run_id)
         return entry
+
+
+def list_runs() -> list[dict[str, Any]]:
+    """返回进程内所有运行的摘要，按时间倒序（最新在前）。"""
+    summaries: list[dict[str, Any]] = []
+    with _LOCK:
+        for run_id, run in reversed(list(_RUNS.items())):
+            primary = run.get("primary_metric", "")
+            label = ""
+            for column in run.get("metric_columns") or []:
+                if column.get("key") == primary:
+                    label = column.get("label", primary)
+                    break
+            summaries.append(
+                {
+                    "id": run_id,
+                    "target": run.get("target", ""),
+                    "task": run.get("task", ""),
+                    "filename": run.get("filename", ""),
+                    "best_model": run.get("best_model", ""),
+                    "best_label": run.get("best_label", ""),
+                    "best_score": run.get("best_score"),
+                    "primary_metric": primary,
+                    "primary_label": label or primary,
+                    "duration": run.get("duration"),
+                    "cv_folds": run.get("cv_folds"),
+                    "n_rows": run.get("n_rows"),
+                    "tuned": bool(run.get("tuned")),
+                    "created_at": run.get("created_at"),
+                }
+            )
+    return summaries
 
 
 def set_test_predictions(run_id: str, predictions: pd.DataFrame, filename: str) -> bool:

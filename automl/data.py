@@ -123,6 +123,65 @@ def dataset_summary(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def data_quality_report(
+    df: pd.DataFrame, target: str | None = None, task: str | None = None
+) -> dict[str, Any]:
+    """数据质量摘要：缺失、重复、IQR 异常值与类别不平衡。"""
+    total_cells = max(int(df.shape[0] * df.shape[1]), 1)
+    missing_cells = int(df.isna().sum().sum())
+
+    numeric_columns = [
+        column
+        for column in df.select_dtypes(include=[np.number]).columns
+        if column != target
+    ]
+    outlier_columns: list[dict[str, Any]] = []
+    outlier_total = 0
+    for column in numeric_columns:
+        series = pd.to_numeric(df[column], errors="coerce").dropna()
+        if len(series) < 4:
+            continue
+        q1 = float(series.quantile(0.25))
+        q3 = float(series.quantile(0.75))
+        iqr = q3 - q1
+        if iqr <= 0:
+            continue
+        low, high = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+        count = int(((series < low) | (series > high)).sum())
+        if count:
+            outlier_total += count
+            outlier_columns.append({"name": str(column), "count": count})
+
+    outlier_columns.sort(key=lambda item: item["count"], reverse=True)
+
+    imbalance = None
+    if task == "classification" and target in df.columns:
+        labels = df[target].dropna().map(label_text)
+        counts = labels.value_counts()
+        if int(counts.size) >= 2:
+            majority = int(counts.max())
+            minority = int(counts.min())
+            imbalance = {
+                "ratio": round(float(majority / max(minority, 1)), 2),
+                "majority_label": str(counts.idxmax()),
+                "majority_count": majority,
+                "minority_label": str(counts.idxmin()),
+                "minority_count": minority,
+                "n_classes": int(counts.size),
+            }
+
+    return {
+        "missing_cells": missing_cells,
+        "missing_pct": round(missing_cells / total_cells * 100, 2),
+        "duplicated_rows": int(df.duplicated().sum()),
+        "numeric_checked": len(numeric_columns),
+        "outlier_total": outlier_total,
+        "outlier_columns": outlier_columns[:8],
+        "imbalance": imbalance,
+        "task": task,
+    }
+
+
 def column_profiles(df: pd.DataFrame) -> list[dict[str, Any]]:
     """逐列的数据类型、缺失、唯一值与样例。"""
     profiles: list[dict[str, Any]] = []

@@ -3,6 +3,36 @@
 (function () {
   "use strict";
 
+  /* ------------------------------ 深色模式 ------------------------------ */
+
+  var themeToggle = document.getElementById("themeToggle");
+  var themeLabel = themeToggle ? themeToggle.querySelector(".theme-label") : null;
+
+  function applyTheme(theme) {
+    if (theme === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+    if (themeLabel) themeLabel.textContent = theme === "dark" ? "浅色" : "深色";
+  }
+
+  try {
+    applyTheme(localStorage.getItem("automl-theme") === "dark" ? "dark" : "light");
+  } catch (error) {
+    applyTheme("light");
+  }
+
+  if (themeToggle) {
+    themeToggle.addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+      try {
+        localStorage.setItem("automl-theme", next);
+      } catch (error) {}
+    });
+  }
+
   var overlay = document.getElementById("loadingOverlay");
   var loadingText = document.getElementById("loadingText");
   var cycleTimer = null;
@@ -136,6 +166,17 @@
   var taskHint = document.getElementById("taskHint");
   var trainForm = document.getElementById("trainForm");
   var trainError = document.getElementById("trainError");
+  var tuneToggle = document.getElementById("tuneToggle");
+  var tuneIter = document.getElementById("tuneIter");
+
+  // 勾选超参搜索后才允许编辑迭代次数
+  if (tuneToggle && tuneIter) {
+    var syncTuneInput = function () {
+      tuneIter.disabled = !tuneToggle.checked;
+    };
+    tuneToggle.addEventListener("change", syncTuneInput);
+    syncTuneInput();
+  }
 
   var inferredTask = "classification";
   var controller = null;
