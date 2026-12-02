@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}训练结果 · {{ run.target }}{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    {% if dataset_exists %}
+      <a class="back-link" href="{{ url_for('main.profile', data_id=run.data_id) }}">← 返回数据概览</a>
+    {% else %}
+      <a class="back-link" href="{{ url_for('main.index') }}">← 新建任务</a>
+    {% endif %}
+    <h1 class="page-title">训练结果 · <span class="highlight">{{ run.target }}</span></h1>
+    <p class="page-sub">
+      {{ '分类任务' if run.task == 'classification' else '回归任务' }} ·
+      {{ run.cv_folds }} 折交叉验证 ·
+      {{ run.n_rows }} 行样本 · {{ run.n_features }} 个特征
+    </p>
+  </div>
+  <div class="chips">
+    <span class="chip">{{ run.duration }} s</span>
+    <span class="chip">{{ run.model_rows|length }} 个模型</span>
+    {% if dataset_exists %}
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('main.profile', data_id=run.data_id) }}">换目标列重训</a>
+    {% endif %}
+  </div>
+</section>
+
+{% if run.warnings %}
+  <div class="notice notice-warn">
+    <strong>数据提示</strong>
+    <ul>
+      {% for warning in run.warnings %}<li>{{ warning }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+<section class="best-card">
+  <div class="best-copy">
+    <span class="eyebrow">最佳模型</span>
+    <h2>{{ run.best_label }}</h2>
+    <p class="muted">
+      {% for column in run.metric_columns %}
+        {% if column.key == run.primary_metric %}按 {{ column.label }} 均值排序{% endif %}
+      {% endfor %}
+      ，已用全量数据重新拟合，可直接预测新样本。
+    </p>
+  </div>
+  <div class="best-score">
+    <strong>{{ run.best_score|fmt }}</strong>
+    <span>
+      {% for column in run.metric_columns %}
+        {% if column.key == run.primary_metric %}{{ column.label }}{% endif %}
+      {% endfor %}
+    </span>
+  </div>
+  <div class="best-facts">
+    <div><span>交叉验证</span><strong>{{ run.cv_folds }} 折</strong></div>
+    <div><span>特征构成</span><strong>{{ run.numeric_features }} 数值 / {{ run.categorical_features }} 类别</strong></div>
+    <div><span>训练耗时</span><strong>{{ run.duration }} s</strong></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>模型指标对比</h2>
+    <span class="hint">5 折交叉验证均值 ± 标准差</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table metrics-table">
+      <thead>
+        <tr>
+          <th>模型</th>
+          {% for column in run.metric_columns %}
+            <th class="num">{{ column.label }}</th>
+          {% endfor %}
+          <th class="num">耗时 (s)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in run.model_rows %}
+          <tr class="{% if row.key == run.best_model %}best-row{% endif %}">
+            <td class="strong">
+              {{ row.label }}
+              {% if row.key == run.best_model %}<span class="badge badge-green">最佳</span>{% endif %}
+              <small class="model-desc">{{ row.desc }}</small>
+            </td>
+            {% for column in run.metric_columns %}
+              <td class="num">
+                <strong>{{ row.metrics[column.key]|fmt }}</strong>
+                <small class="muted">± {{ row.std[column.key]|fmt }}</small>
+              </td>
+            {% endfor %}
+            <td class="num muted">{{ row.time }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid two-col">
+  <div class="card">
+    <div class="card-head">
+      <h2>特征重要性</h2>
+      <span class="badge badge-soft">{{ run.importance_method or '—' }}</span>
+    </div>
+    {% if run.importance %}
+      <div class="bars">
+        {% for item in run.importance %}
+          <div class="bar-row">
+            <span class="bar-label" title="{{ item.feature }}">{{ item.feature }}</span>
+            <span class="bar-track">
+              <span class="bar-fill" style="width: {{ item.bar|metric_pct }}%"></span>
+            </span>
+            <span class="bar-value">{{ item.importance|fmt }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="hint">数值为归一化后的相对重要性，条形长度相对最大值缩放。</p>
+    {% else %}
+      <p class="hint">当前模型无法给出稳定的特征重要性。</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>预测与导出</h2>
+      <span class="badge {{ 'badge-green' if prediction_source == 'test' else 'badge-soft' }}">
+        {{ '测试集预测' if prediction_source == 'test' else '训练集折外预测' }}
+      </span>
+    </div>
+
+    {% if prediction_source == 'test' %}
+      <p class="muted">
+        已用最佳模型为 <strong>{{ test_filename }}</strong> 生成 {{ prediction_rows }} 条预测。
+      </p>
+    {% else %}
+      <p class="muted">
+        当前展示的是训练集上的折外（OOF）预测：每条样本都由未见过它的那一折模型预测，共 {{ prediction_rows }} 条。
+        如需预测新数据，可在下方上传测试集。
+      </p>
+    {% endif %}
+
+    <div class="action-row">
+      <a class="btn btn-secondary" href="{{ url_for('main.download_predictions', run_id=run.id, kind=prediction_source) }}">
+        下载预测 CSV
+      </a>
+      {% if prediction_source == 'test' %}
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('main.download_predictions', run_id=run.id, kind='oof') }}">下载训练集 OOF</a>
+      {% endif %}
+    </div>
+
+    <div class="divider"><span>用新测试集预测</span></div>
+    <form action="{{ url_for('main.predict', run_id=run.id) }}" method="post" enctype="multipart/form-data"
+          data-loading data-loading-text="正在用最佳模型预测…">
+      <div class="file-line">
+        <input type="file" name="file" id="testFile" accept=".csv,.txt,text/csv" required>
+        <button type="submit" class="btn btn-primary btn-sm">上传并预测</button>
+      </div>
+      <p class="hint">测试集需包含与训练集同名的特征列；目标列可保留，用于顺带对比真实值。</p>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>预测结果预览</h2>
+    <span class="hint">最多展示 12 行，完整结果请下载 CSV</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table compact">
+      <thead>
+        <tr>{% for column in preview.columns %}<th>{{ column }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for row in preview.rows %}
+          <tr>{% for cell in row %}<td>{{ cell if cell != '' else '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

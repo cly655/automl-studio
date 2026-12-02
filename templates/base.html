@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AutoML Studio · 表格数据自动建模{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="{{ url_for('main.index') }}">
+      <span class="brand-mark">A</span>
+      <span class="brand-text">
+        <strong>AutoML Studio</strong>
+        <small>表格数据自动建模</small>
+      </span>
+    </a>
+    <nav class="site-nav">
+      <a href="{{ url_for('main.index') }}">新建任务</a>
+      {% if sample_exists %}
+        <a href="{{ url_for('main.download_sample') }}">示例数据</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flashes" role="status">
+          {% for category, message in messages %}
+            <div class="flash flash-{{ category if category in ['error', 'success', 'info'] else 'info' }}">
+              <span>{{ message }}</span>
+              <button type="button" class="flash-close" aria-label="关闭提示">×</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <span>AutoML Studio · Flask + scikit-learn 本地演示项目</span>
+    <span>数据只在本机处理，不会上传到任何服务器</span>
+  </footer>
+
+  <div id="loadingOverlay" class="loading-overlay" hidden>
+    <div class="loading-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="loadingText" class="loading-text">正在处理，请稍候…</p>
+      <p class="loading-hint">训练会依次进行 5 折交叉验证，通常需要几秒钟</p>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

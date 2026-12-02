@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}数据概览 · {{ filename }}{% endblock %}
+
+{% block content %}
+<div id="profile-app" data-data-id="{{ data_id }}">
+  <section class="page-head">
+    <div>
+      <a class="back-link" href="{{ url_for('main.index') }}">← 重新上传</a>
+      <h1 class="page-title">{{ filename }}</h1>
+      <p class="page-sub">数据已载入内存，请选择目标列并开始训练。</p>
+    </div>
+    <div class="chips">
+      <span class="chip">{{ summary.rows }} 行</span>
+      <span class="chip">{{ summary.cols }} 列</span>
+      <span class="chip">{{ summary.missing_pct }}% 缺失</span>
+    </div>
+  </section>
+
+  <section class="stat-grid">
+    <div class="stat-card">
+      <span class="stat-label">样本行数</span>
+      <strong class="stat-value">{{ summary.rows }}</strong>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">特征列数</span>
+      <strong class="stat-value">{{ summary.cols }}</strong>
+      <span class="stat-foot">数值 {{ summary.numeric_cols }} · 类别 {{ summary.categorical_cols }}</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">缺失单元格</span>
+      <strong class="stat-value">{{ summary.missing_cells }}</strong>
+      <span class="stat-foot">占全部单元格 {{ summary.missing_pct }}%</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">重复行</span>
+      <strong class="stat-value">{{ summary.duplicated_rows }}</strong>
+      <span class="stat-foot">占用内存 {{ summary.memory_mb }} MB</span>
+    </div>
+  </section>
+
+  <section class="grid two-col wide-left">
+    <div class="stack">
+      <div class="card">
+        <div class="card-head">
+          <h2>目标列分布</h2>
+          <span class="badge badge-soft" id="distributionBadge">等待选择</span>
+        </div>
+        <div id="distributionPanel" class="distribution-panel">
+          <p class="hint">选择右侧的目标列后，这里会展示类别计数或数值直方图。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>前 10 行预览</h2>
+          <span class="hint">空值显示为 —</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table compact">
+            <thead>
+              <tr>{% for column in preview.columns %}<th>{{ column }}</th>{% endfor %}</tr>
+            </thead>
+            <tbody>
+              {% for row in preview.rows %}
+                <tr>{% for cell in row %}<td>{{ cell if cell != '' else '—' }}</td>{% endfor %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>列信息</h2>
+          <span class="hint">共 {{ columns|length }} 列</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>列名</th>
+                <th>dtype</th>
+                <th class="num">非空</th>
+                <th class="num">缺失</th>
+                <th class="num">缺失率</th>
+                <th class="num">唯一值</th>
+                <th>样例</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for column in columns %}
+                <tr>
+                  <td class="strong">{{ column.name }}</td>
+                  <td><span class="dtype">{{ column.dtype }}</span></td>
+                  <td class="num">{{ column.non_null }}</td>
+                  <td class="num">{{ column.missing }}</td>
+                  <td class="num">{{ column.missing_pct }}%</td>
+                  <td class="num">{{ column.unique }}</td>
+                  <td class="muted ellipsis" title="{{ column.sample }}">{{ column.sample }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <aside class="train-card card">
+      <div class="card-head">
+        <h2>训练设置</h2>
+        <span class="badge">{{ cv_folds }} 折 CV</span>
+      </div>
+
+      <form action="{{ url_for('main.train') }}" method="post" id="trainForm"
+            data-loading data-loading-text="正在做 5 折交叉验证，请稍候…">
+        <input type="hidden" name="data_id" value="{{ data_id }}">
+
+        <div class="field">
+          <label for="targetSelect">目标列</label>
+          <select name="target" id="targetSelect" required>
+            {% for column in column_names %}
+              <option value="{{ column }}" {% if column == suggested_target %}selected{% endif %}>{{ column }}</option>
+            {% endfor %}
+          </select>
+          <p class="hint">默认选中最后一列，可改成任意想预测的列。</p>
+        </div>
+
+        <div class="field">
+          <span class="field-label">任务类型</span>
+          <div class="segmented" role="radiogroup" aria-label="任务类型">
+            <label class="segment">
+              <input type="radio" name="task" value="auto" checked>
+              <span>自动识别</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="task" value="classification">
+              <span>分类</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="task" value="regression">
+              <span>回归</span>
+            </label>
+          </div>
+          <p class="hint" id="taskHint">将根据目标列自动判断分类或回归。</p>
+        </div>
+
+        <fieldset class="field models-field">
+          <legend class="field-label">参与对比的模型</legend>
+          <div class="model-list" id="modelList">
+            {% for model in models.classification %}
+              <label class="model-option" data-task="classification">
+                <input type="checkbox" name="models" value="{{ model.key }}" checked>
+                <span class="model-body">
+                  <strong>{{ model.label }}</strong>
+                  <small>{{ model.desc }}</small>
+                </span>
+              </label>
+            {% endfor %}
+            {% for model in models.regression %}
+              <label class="model-option" data-task="regression" hidden>
+                <input type="checkbox" name="models" value="{{ model.key }}">
+                <span class="model-body">
+                  <strong>{{ model.label }}</strong>
+                  <small>{{ model.desc }}</small>
+                </span>
+              </label>
+            {% endfor %}
+          </div>
+          <p class="hint">至少保留一个模型；LightGBM 不可用时不会出现在列表中。</p>
+        </fieldset>
+
+        <p class="form-error" id="trainError" hidden>请至少选择一个模型</p>
+
+        <button type="submit" class="btn btn-primary btn-block">开始训练</button>
+        <p class="hint center">训练过程不修改原始数据</p>
+      </form>
+    </aside>
+  </section>
+</div>
+{% endblock %}

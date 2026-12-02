@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}AutoML Studio · 上传表格数据{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">AutoML baseline · 5 折交叉验证</span>
+    <h1>上传表格数据，<span class="gradient-text">几分钟跑完一次自动建模</span></h1>
+    <p class="hero-sub">
+      自动识别分类 / 回归任务，比较多个 sklearn 模型，输出指标对比、特征重要性与可下载的预测结果。
+      全程本地运行，不依赖任何外部 API。
+    </p>
+    <div class="hero-meta">
+      <span class="pill">CSV 上传</span>
+      <span class="pill">缺失值 / 类别特征自动处理</span>
+      <span class="pill">结果可导出</span>
+    </div>
+  </div>
+</section>
+
+<section class="grid two-col">
+  <div class="card upload-card">
+    <div class="card-head">
+      <h2>上传数据</h2>
+      <span class="badge badge-soft">CSV · 最大 {{ max_upload_mb }} MB</span>
+    </div>
+
+    <form action="{{ url_for('main.upload') }}" method="post" enctype="multipart/form-data"
+          id="uploadForm" data-loading data-loading-text="正在读取并分析数据…">
+      <input type="file" name="file" id="fileInput" accept=".csv,.txt,text/csv" hidden>
+
+      <label class="dropzone" id="dropzone" for="fileInput">
+        <span class="dropzone-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="dropzone-title">把 CSV 拖到这里，或点击选择文件</span>
+        <span class="dropzone-sub">支持中文列名、含逗号/引号的字段，UTF-8 与 GBK 均可</span>
+        <span class="dropzone-file" id="fileMeta"></span>
+      </label>
+
+      <p class="form-error" id="uploadError" hidden>请先选择一个 CSV 文件</p>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">开始分析</button>
+        <span class="hint">上传后先看数据概览，再选择目标列训练</span>
+      </div>
+    </form>
+
+    <div class="divider"><span>或者</span></div>
+
+    <form action="{{ url_for('main.upload') }}" method="post" data-loading data-loading-text="正在加载示例数据…">
+      <input type="hidden" name="use_sample" value="1">
+      <button type="submit" class="btn btn-ghost btn-block">使用内置示例数据（Iris）</button>
+    </form>
+    <p class="hint center">适合第一次演示：150 行、4 个数值特征、3 个类别</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>它做了什么</h2>
+      <span class="badge">无需配置</span>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-index">1</span>
+        <div><strong>读懂数据</strong><p>展示前 10 行、行列数、每列类型、缺失值和目标分布。</p></div>
+      </li>
+      <li>
+        <span class="step-index">2</span>
+        <div><strong>自动预处理</strong><p>数值列中位数填充并按模型标准化，类别列众数填充 + 独热编码。</p></div>
+      </li>
+      <li>
+        <span class="step-index">3</span>
+        <div><strong>多模型对比</strong><p>逻辑/线性回归、随机森林、极端随机树；环境有 LightGBM 时自动加入。</p></div>
+      </li>
+      <li>
+        <span class="step-index">4</span>
+        <div><strong>解释与导出</strong><p>给出 5 折 CV 均值、最佳模型、特征重要性，并可导出预测 CSV。</p></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+{% if sample_preview %}
+<section class="card sample-preview">
+  <div class="card-head">
+    <h2>示例数据预览</h2>
+    <a class="link" href="{{ url_for('main.download_sample') }}">下载 sample.csv</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table compact">
+      <thead>
+        <tr>
+          {% for column in sample_preview.columns %}<th>{{ column }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in sample_preview.rows %}
+          <tr>{% for cell in row %}<td>{{ cell if cell != '' else '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
